@@ -1,8 +1,8 @@
 # opencode-hop
 
-An [opencode](https://github.com/anomalyco/opencode) build that swaps the outbound connection
-automatically whenever the free tier rejects a request. No account juggling, no model
-switching, no VPN of your own.
+An [opencode](https://github.com/anomalyco/opencode) build that keeps a free-tier turn moving:
+it fills a pool of free credentials by itself, and when even a fresh key is still refused it
+swaps the outbound connection. No account juggling, no model switching, no VPN of your own.
 
 Single binary: `opencode-hop`.
 
@@ -11,24 +11,64 @@ Unofficial build. Not made by, endorsed by, or affiliated with the
 
 ## What to expect
 
-You keep using the same account, the same TUI, and the same free models. When a request is
-refused because the free-tier quota is used up, the binary transparently reconnects over a
-different outbound address and continues the request. Nothing else on the machine changes
-its connection.
+You keep the same TUI. The account is not one you bring: the binary registers free accounts
+itself and works from a pool of them. Every request to a pooled provider leaves with the next
+key in that pool — a single key answers only a couple of calls before a short cooldown, so the
+pool, not one key, is what keeps a turn flowing. When even a fresh key is refused because the
+source network is out of budget, the binary reconnects over a different outbound address and
+continues the request. Nothing else on the machine changes its connection.
 
-- The screen shows `Rotating network, please wait...` while it reconnects, then the line
-  disappears on its own once the request is on its way again.
-- While quota is still available nothing happens at all — this only triggers after a real
-  refusal, and there is no setting to turn it on or off.
-- Per request it tries at most 6 reconnects, each looking for up to 4 fresh addresses.
-  Addresses that were refused are skipped for the next 24 hours.
-- If no fresh address could be found, a single warning line says so before the retry
-  continues, so a run that keeps hitting the limit says why instead of looking stuck.
+- Requests to the farmed providers carry a key from the pool, taken in turn: a key that is
+  refused moves to the next one instead of waiting out its ~30-second cooldown. This part is
+  silent — the screen does not change.
+- Network rotation is silent too: the screen does not change while it reconnects, and every
+  attempt is written to `tjk-hop-warp/warp.log` instead of the chat.
+- Nothing happens while the current key and network still have budget — there is no setting
+  to turn this on or off.
+- Per request it tries at most 6 network reconnects, each walking up to 4 fresh addresses.
+  An address that refused is skipped for 30 minutes, not a day, because a network often
+  recovers within minutes.
 - Extra egress sources can be added with `OPENCODE_WARP_PROXIES` (HTTP proxies) and
   `OPENCODE_WARP_SOCKS` (SOCKS5, typically a local Tor). They are used only after every
   WARP reconnect failed, and a source that just failed is benched for ten minutes.
-- If every address is exhausted, the request stops with the usual quota message: wait for
-  the daily reset, or switch provider.
+- If the pool and every address are both exhausted, the request stops with the quota message;
+  the farm keeps adding keys in the background, so the next start has more to spend.
+
+The free models it exposes are the gateway's own, listed with a `TH-` prefix. As soon as the
+first account lands it selects `tokenharbor/deepseek-v4.1-flash:free` at `max` thinking for you.
+
+## Before the TUI opens
+
+The first run provisions the account this build rotates over, then gets out of the way:
+
+- A short screen shows `Please wait... we are setting up your account.` with one bar that
+  moves while a registrar registers a free account. It disappears once the account is in the
+  pool.
+- The registrar runs headless (Node + Playwright, no Python). The first run installs it into
+  `~/.opencode-registrar/` and fetches its browser once, so nothing is asked of you; later
+  runs reuse it.
+- Registered accounts land in a credential pool, `~/.config/opencode/tjk-hop-pool.txt`
+  (`thk <key>` for TokenHarbor, `cf <accountId> <token>` for Cloudflare). That file is the
+  only store, and the farm keeps filling it in the background even after the TUI closes.
+- Once the pool holds at least one account the setup screen is skipped on every later start,
+  and the TUI opens straight away.
+- Raw farm output (`API-Keys-*.txt`) sits in `~/.config/opencode/tjk-hop-harvest/`; keys made
+  while the TUI was closed are folded into the pool on the next start.
+
+Set `OPENCODE_TJK_FARM=0` to skip the whole setup farm.
+
+Farm settings:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OPENCODE_TJK_FARM` | `1` | set `0` to skip the setup farm and open the TUI immediately |
+| `OPENCODE_TJK_POOL` | `~/.config/opencode/tjk-hop-pool.txt` | where the credential pool lives |
+| `TJK_FARM_OUT` | `~/.config/opencode/tjk-hop-harvest` | where farm output and per-provider pid files live |
+| `TJK_FARM_GOAL` | `1000` | how many accounts the farm aims for |
+| `TJK_FARM_PROVIDERS` | every provider | farm one backend only, e.g. `tokenharbor` |
+| `TH_HOME` | `~/.opencode-registrar` | where the registrar installs itself |
+| `TJK_FARM_LAUNCHER` | `$TH_HOME/run.sh` | use a registrar launcher already on the machine |
+| `TJK_FARM_SCRIPT` | `$TH_HOME/run_headless.js` | run an extracted script directly, instead of the launcher |
 
 ## Install
 
@@ -198,7 +238,7 @@ $env:Path = "$env:USERPROFILE\bin;$env:Path"   # this session
 
 ```bash
 which opencode-hop        # -> /home/<you>/.local/bin/opencode-hop
-opencode-hop --version    # -> opencode v2.3.2
+opencode-hop --version    # -> opencode v2.3.4
 cd / && opencode-hop run "say ok"
 ```
 
@@ -301,6 +341,9 @@ This build keeps its own slots, so it can run alongside an installed
 | service registration | `~/.local/state/opencode/service-hop.json` |
 | port | `127.0.0.1:20672` |
 | session database | `~/.local/share/opencode/opencode-hop.db` |
+| credential pool | `~/.config/opencode/tjk-hop-pool.txt` |
+| account farm output | `~/.config/opencode/tjk-hop-harvest/` |
+| WARP logs and device | `~/.local/share/opencode/tjk-hop-warp/` |
 | config, plugins, models | `~/.config/opencode` (shared) |
 
 Session history stays separate; config and API keys are the same for both.
@@ -343,34 +386,35 @@ Notes:
   resolves to the stock binary. The two keep their own service, port and session database.
 - Prefer a real binary over the empty file? Put an `opencode` symlink where 9router looks, for
   example `/usr/local/bin/opencode` → this binary, and skip step 1. Both names then run the same
-  program; the channel baked into the build does not change.
+  program.
 
 ## Logs and settings
 
-Every rotation trace lives in `~/.local/share/opencode/tjk-warp/`:
+Every rotation trace lives in `~/.local/share/opencode/tjk-hop-warp/`:
 
 ```
 warp.log          rotated / hop failed / cooldown entries
 warp-device.json  saved device
-warp-burned.json  refused addresses (expire after 24 hours)
+warp-burned.json  refused addresses (each expires 30 minutes after its first refusal)
 wireproxy         companion binary, fetched on the first rotation
 ```
 
 Watch it live:
 
 ```bash
-tail -f ~/.local/share/opencode/tjk-warp/warp.log
+tail -f ~/.local/share/opencode/tjk-hop-warp/warp.log
 ```
 
 Environment variables:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OPENCODE_WARP_HOME` | `~/.local/share/opencode/tjk-warp` | where logs, device and companion binary live |
-| `OPENCODE_WARP_HOSTS` | `opencode.ai` | hosts routed through the tunnel, comma separated |
+| `OPENCODE_WARP_HOME` | `~/.local/share/opencode/tjk-hop-warp` | where logs, device and companion binary live |
+| `OPENCODE_WARP_HOSTS` | `opencode.ai,tokenharbor.ai,bazaarlink.ai` | hosts routed through the tunnel, comma separated |
 | `OPENCODE_WARP_PROXY` | `$OPENCODE_WARP_HOME/wireproxy` | reuse a companion binary already on the machine |
 | `OPENCODE_WARP_PROXIES` | none | HTTP proxies tried after every WARP reconnect fails, comma separated |
 | `OPENCODE_WARP_SOCKS` | none | SOCKS5 endpoints (`host:port`) for the same role; a local Tor works directly |
+| `OPENCODE_WARP_PREPARE` | `1` | set `0` to stop the background pre-registration done at start when the pool is not empty |
 
 The first rotation needs internet access once to fetch the companion binary; it is cached
 after that. If downloads are blocked on your machine, put one in place yourself and point
