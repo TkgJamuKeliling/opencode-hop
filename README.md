@@ -22,7 +22,16 @@ continues the request. Nothing else on the machine changes its connection.
   refused moves to the next one instead of waiting out its ~30-second cooldown. This part is
   silent — the screen does not change.
 - Network rotation is silent too: the screen does not change while it reconnects, and every
-  attempt is written to `tjk-hop-warp/warp.log` instead of the chat.
+  attempt is written to `tjk-hop-warp/warp.log` instead of the chat. Only the farmed providers
+  are tunneled — see the two bullets below for the ones that are not.
+- OpenCode's own free models (`opencode/…-free`) belong to the Console's anonymous tier, not to
+  the pool, and are never tunneled. That tier counts requests per caller, so a refusal there is
+  a short rate window that no key or network can move past: the footer shows
+  `Free usage limit reached — retrying`, the step retries for about two minutes, then the
+  provider's own line ("Connect a provider or subscribe to OpenCode Go…") appears in the chat.
+- Picking another model while a turn is running stops that turn: the footer and the request
+  never disagree, and the new model applies to the next prompt. Switching while idle is just a
+  selection.
 - Nothing happens while the current key and network still have budget — there is no setting
   to turn this on or off.
 - Per request it tries at most 6 network reconnects, each walking up to 4 fresh addresses.
@@ -269,7 +278,7 @@ Notes for Windows:
 | `killed: 9`, or `rc=137` with no output | binary replaced while a process was still using it, or the wrong architecture | `rm` the file first, then copy; check `uname -m` against step 1 |
 | `command not found: opencode-hop` | folder not on `PATH`, or shell not reloaded | step 4, then open a new terminal |
 | checksum mismatch | incomplete download | download the file again |
-| `Free usage limit reached` and the line about reconnecting loops | a system-wide VPN is already active, so reconnects keep landing on the same network | disconnect that VPN while using this build |
+| `Free usage limit reached — retrying` in the footer | the model belongs to OpenCode's own free tier, not to a pooled provider; it counts requests per caller and a key pool does not help there | let the retry through, or switch to a pooled model |
 | a leftover helper process from a crashed reconnect | nothing frees it while the service holds it | `opencode-hop service restart` |
 
 From here the examples just say `opencode-hop`.
@@ -410,7 +419,7 @@ Environment variables:
 | Variable | Default | Purpose |
 |---|---|---|
 | `OPENCODE_WARP_HOME` | `~/.local/share/opencode/tjk-hop-warp` | where logs, device and companion binary live |
-| `OPENCODE_WARP_HOSTS` | `opencode.ai,tokenharbor.ai,bazaarlink.ai` | hosts routed through the tunnel, comma separated |
+| `OPENCODE_WARP_HOSTS` | `tokenharbor.ai,bazaarlink.ai` | hosts routed through the tunnel, comma separated. OpenCode's own free tier is not one of them: its refusal is a rate window a hop cannot move past |
 | `OPENCODE_WARP_PROXY` | `$OPENCODE_WARP_HOME/wireproxy` | reuse a companion binary already on the machine |
 | `OPENCODE_WARP_PROXIES` | none | HTTP proxies tried after every WARP reconnect fails, comma separated |
 | `OPENCODE_WARP_SOCKS` | none | SOCKS5 endpoints (`host:port`) for the same role; a local Tor works directly |
