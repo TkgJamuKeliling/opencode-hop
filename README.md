@@ -8,11 +8,7 @@ All credit for the editor, the TUI and the whole foundation goes to the opencode
 <https://github.com/anomalyco/opencode>. This is a build on top of it, not a fork of its authors;
 see [NOTICE](NOTICE).
 
-<a href="media/demo-hop.mp4"><img src="media/demo-hop.jpg" width="240" alt="opencode-hop, a turn running on a pooled free key"></a>
-
-<video src="media/demo-hop.mp4" controls muted loop playsinline width="300"></video>
-
-*The 24-second clip, muted. [Download it](media/demo-hop.mp4) if the player does not show.*
+<img src="media/demo-hop.gif" width="360" alt="opencode-hop: the setup screen, then a turn running on a pooled free key">
 
 ## What it does
 
