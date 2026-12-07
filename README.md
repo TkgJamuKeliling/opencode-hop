@@ -2,28 +2,49 @@
 
 An unofficial [opencode](https://github.com/anomalyco/opencode) build that keeps a free-tier turn
 moving. It prepares a free account for you on first run and then keeps working from a pool of them,
-so you do not bring your own account and you do not set anything up by hand.
+so you do not bring your own account and you do not set anything up by hand. It also adds model
+combos, reply and code styles, and a token saver for shell output, on top of the usual opencode TUI.
 
 All credit for the editor, the TUI and the whole foundation goes to the opencode project —
-<https://github.com/anomalyco/opencode>. This is a build on top of it, not a fork of its authors;
-see [NOTICE](NOTICE).
+<https://github.com/anomalyco/opencode>. This is a build on top of it, not a fork of its authors.
+See [NOTICE](NOTICE).
 
 <img src="media/demo-hop.gif" width="360" alt="opencode-hop: the setup screen, then a turn running on a pooled free key">
 
 ## What it does
 
+### The free-tier pool
+
 - You run `opencode-hop` and get the usual opencode TUI, with your own settings and folders.
 - The first run spends a short moment preparing a free account for you ("setting up your account"),
   then opens the TUI and keeps preparing more in the background while you work.
 - Requests go out on a free key taken in turn from that pool, so a key that temporarily runs out is
-  simply skipped. This happens silently: the screen does not change.
-- If the moment is bad for the whole network, it reconnects by itself and carries on with the same
-  request. It writes what it did to a log instead of into your chat.
-- Its free models appear in the model picker with a `TH-` prefix, and one of them is selected for
-  you as soon as the first account is ready.
-- Nothing is asked of you: no sign-up page, no key to paste. The one thing it needs from the machine
-  is Node.js 20 or newer, used by the account helper on the first run — if it is missing, the setup
-  screen says so instead of opening a chat that cannot answer.
+  simply skipped. The key walk is silent: the screen does not change.
+- If the whole network is refused, it moves to a fresh one and carries on with the same request, and it
+  says "Rotating network" in the footer while it does. The provider's "try again" window is not waited
+  out on a network it has already left. What it did goes to a log, not into your chat.
+- Its free models appear in the model picker with a `TH-` prefix, and one of them is selected for you
+  as soon as the first account is ready.
+
+### Extra tools
+
+- **Model combos.** `/combo` names a set of models, from any providers. Pick the combo in the model
+  picker and it rotates through its members turn by turn, falling back to the next member when one
+  fails before it answers, so a single model being down never ends the turn. The message footer shows
+  the combo and the member that answered, for example `combo1 · TH-DeepSeek V4.1 Flash`.
+- **Reply and code styles.** `/settings` turns on [Caveman](https://github.com/JuliusBrussee/caveman)
+  (terse replies, filler stripped) and [Ponytail](https://github.com/DietrichGebert/ponytail) (the
+  smallest change that fully solves the task), each with a level. Both are off by default and change
+  the style only.
+- **Token saver ([RTK](https://github.com/rtk-ai/rtk)).** `/settings` can shrink shell output with the
+  RTK filters before the model reads it, and can tell the agent to run commands through rtk. Both are off
+  by default and cut tokens on long command output.
+
+### Setup
+
+- Nothing is asked of you: no sign-up page, no key to paste. The one thing it needs from the machine is
+  Node.js 20 or newer, used by the account helper on the first run — if it is missing, the setup screen
+  says so instead of opening a chat that cannot answer.
 
 ## Install
 
@@ -127,25 +148,39 @@ opencode-hop run "explain what this repository does"   # one-shot, no TUI
 opencode-hop service restart                   # after replacing the binary with a newer build
 ```
 
+Inside the TUI, `/combo` builds a model combo and `/settings` holds the prompt modes and the RTK
+switches.
+
 After the first run, the account helper is already installed, so later starts skip the setup screen
 and open the TUI straight away.
 
 ## Where things live
 
 ```
-~/.config/opencode/tjk-hop-pool.txt     the free accounts it rotates over
-~/.config/opencode/tjk-hop-harvest/     leftover output from the account helper
-~/.opencode-registrar/                  the account helper itself (installed on first use)
-~/.local/share/opencode/tjk-hop-warp/   what it did when it reconnected, in warp.log
+~/.config/opencode/tjk-pool.txt          the free accounts it rotates over
+~/.config/opencode/harvest/              leftover output from the account helper
+~/.opencode-registrar/                   the account helper itself (installed on first use)
+~/.local/share/opencode/tjk-hop-warp/    what it did when it reconnected, in warp.log
 ```
 
 After upgrading the binary, run `opencode-hop service restart` once: a running process keeps the
 code it already loaded.
 
-To remove everything: delete `~/.local/bin/opencode-hop`, then those four folders.
+To remove everything: delete `~/.local/bin/opencode-hop`, then those files and folders.
+
+## Credits
+
+Three of the extras above are ports of other projects, not original work:
+
+- **Caveman** — reply style, from [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman),
+  carried here through [decolua/9router](https://github.com/decolua/9router).
+- **Ponytail** — code style, from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail),
+  carried here through [decolua/9router](https://github.com/decolua/9router).
+- **RTK** — output compression, from [rtk-ai/rtk](https://github.com/rtk-ai/rtk), carried here through
+  [decolua/9router](https://github.com/decolua/9router).
 
 ## License
 
 MIT, inherited from the [upstream project](https://github.com/anomalyco/opencode). `LICENSE` must
-travel with any binary taken from here; `NOTICE` lists third-party components and the
+travel with any binary taken from here. `NOTICE` lists third-party components and the
 non-affiliation statement.
