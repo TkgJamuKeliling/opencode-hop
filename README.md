@@ -23,6 +23,10 @@ See [NOTICE](NOTICE).
 - If the whole network is refused, it moves to a fresh one and carries on with the same request, and it
   says "Rotating network" in the footer while it does. The provider's "try again" window is not waited
   out on a network it has already left. What it did goes to a log, not into your chat.
+- The account it prepares for you is not created from your own internet address: it goes out through
+  a pool of residential connections, so a signup is not refused just because your network is already
+  out of quota. Connections that stop working are replaced on their own, and the pool can never run
+  away making accounts.
 - Its free models appear in the model picker with a `TH-` prefix, and one of them is selected for you
   as soon as the first account is ready.
 
@@ -164,13 +168,14 @@ and open the TUI straight away.
 ```
 
 After upgrading the binary, run `opencode-hop service restart` once: a running process keeps the
-code it already loaded.
+code it already loaded. An upgrade also brings the account helper up to date, so a machine that was
+set up on an older version stops signing up through the older one.
 
 To remove everything: delete `~/.local/bin/opencode-hop`, then those files and folders.
 
 ## Credits
 
-Three of the extras above are ports of other projects, not original work:
+Some of what is above comes from other projects rather than being original work:
 
 - **Caveman** — reply style, from [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman),
   carried here through [decolua/9router](https://github.com/decolua/9router).
@@ -178,6 +183,8 @@ Three of the extras above are ports of other projects, not original work:
   carried here through [decolua/9router](https://github.com/decolua/9router).
 - **RTK** — output compression, from [rtk-ai/rtk](https://github.com/rtk-ai/rtk), carried here through
   [decolua/9router](https://github.com/decolua/9router).
+- **Residential exits** — the rotating connection pool and the connection hunter behind the account
+  setup, from [itzluthfi/petani-proxy](https://github.com/itzluthfi/petani-proxy).
 
 ## License
 
