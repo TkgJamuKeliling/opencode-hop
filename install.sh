@@ -45,6 +45,16 @@ DOWNLOAD_STATUS=""
 DOWNLOAD_OK=0
 READ_ONLY=0
 
+# The account registrar ships with this same release, so an update has to carry it too: a machine
+# left on an older registrar keeps signing up through whatever mail service that version used.
+REGISTRAR="$HOME/.opencode-registrar"
+REGISTRAR_ASSET="registrar.sh"
+REGISTRAR_RUN="$REGISTRAR/run.sh"
+REGISTRAR_SCRIPT="$REGISTRAR/run_headless.js"
+REGISTRAR_MARKER="__TH_PAYLOAD_B64__"
+LEGACY_REGISTRAR="$HOME/.tokenharbor-registrar"
+REGISTRAR_STATUS=""
+
 if [ -t 1 ]; then
   B=$(printf '\033[1m')
   DIM=$(printf '\033[2m')
@@ -556,6 +566,53 @@ Rolled back to the previous binary."
   rm -f "$backup" 2>/dev/null || true
 }
 
+install_registrar() {
+  local file first payload
+  file=$1
+  first=$(sed -n '1p' "$file" 2>/dev/null || true)
+  case "$first" in
+    '#!'*|@echo*) ;;
+    *)
+      REGISTRAR_STATUS="not installed (the download is not a launcher)"
+      warn "the account registrar download looks broken; keeping the installed one"
+      return 0
+      ;;
+  esac
+  if ! grep -q "$REGISTRAR_MARKER" "$file" 2>/dev/null; then
+    REGISTRAR_STATUS="not installed (no embedded script)"
+    warn "the account registrar download carries no embedded script; keeping the installed one"
+    return 0
+  fi
+  if ! mkdir -p "$REGISTRAR"; then
+    REGISTRAR_STATUS="could not create $(display "$REGISTRAR")"
+    warn "$REGISTRAR_STATUS"
+    return 0
+  fi
+  if ! cp "$file" "$REGISTRAR_RUN"; then
+    REGISTRAR_STATUS="could not write $(display "$REGISTRAR_RUN")"
+    warn "$REGISTRAR_STATUS"
+    return 0
+  fi
+  chmod 755 "$REGISTRAR_RUN" 2>/dev/null || true
+  REGISTRAR_STATUS="updated"
+  # The embedded script is written out here too, so a machine that never runs the launcher still gets
+  # the newest registrar.
+  payload="$TMP/run_headless.js"
+  if awk 'f{print} /^__TH_PAYLOAD_B64__$/{f=1}' "$file" | base64 -d > "$payload" 2>/dev/null && [ -s "$payload" ]; then
+    if cp "$payload" "$REGISTRAR_SCRIPT"; then
+      REGISTRAR_STATUS="updated"
+    fi
+  fi
+  # An older build kept its copy in ~/.tokenharbor-registrar. That folder only exists to save an
+  # upgrade the helper download, so it is cleared once this folder has the helper.
+  if [ -d "$LEGACY_REGISTRAR" ] && [ -d "$REGISTRAR/node_modules/playwright" ]; then
+    if rm -rf "$LEGACY_REGISTRAR"; then
+      REGISTRAR_STATUS="$REGISTRAR_STATUS; old folder cleared"
+    fi
+  fi
+  return 0
+}
+
 path_contains() (
   case ":$PATH:" in
     *":$BIN_DIR:"*) return 0 ;;
@@ -717,6 +774,7 @@ print_summary() {
   row "Install" "$(display "$TARGET")"
   row "PATH" "$PATH_STATUS"
   row "Service" "$SERVICE_STATUS"
+  if [ -n "$REGISTRAR_STATUS" ]; then row "Registrar" "$REGISTRAR_STATUS"; fi
   if [ -n "$VERSION_LINE" ]; then row "Version" "$VERSION_LINE"; fi
   printf '\n'
 }
@@ -763,6 +821,7 @@ main() {
     else
       DOWNLOAD_STATUS="would download $BASE/$ASSET"
     fi
+    REGISTRAR_STATUS="would download $BASE/$REGISTRAR_ASSET"
     print_summary
     printf 'No changes made.\n'
     if [ "$MODE" = check ] && [ "$DOWNLOAD_OK" != 1 ]; then
@@ -791,6 +850,14 @@ Manual download: https://github.com/$REPO/releases/latest"
   check_service
   stop_service
   install_binary "$file"
+  # The registrar ships in the same release; fetching it is best effort, because a machine that
+  # already has one keeps working with it.
+  if download "$BASE/$REGISTRAR_ASSET" "$TMP/$REGISTRAR_ASSET"; then
+    install_registrar "$TMP/$REGISTRAR_ASSET"
+  else
+    REGISTRAR_STATUS="not downloaded (kept the one already installed)"
+    warn "could not download the account registrar; keeping the installed one"
+  fi
   start_service
   add_path
   prepare_marker
