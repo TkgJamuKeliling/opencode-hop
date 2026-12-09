@@ -204,6 +204,13 @@ detect_platform() {
 }
 
 set_base() {
+  # HOP_BASE points the installer at a local directory instead of GitHub, so a build can be smoke
+  # tested before it is published: the assets, the registrar and SHA256SUMS are all local.
+  if [ -n "${HOP_BASE:-}" ]; then
+    BASE="$HOP_BASE"
+    RELEASE="${TAG:-local}"
+    return 0
+  fi
   if [ -n "$TAG" ]; then
     BASE="https://github.com/$REPO/releases/download/$TAG"
     RELEASE="$TAG"

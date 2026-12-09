@@ -476,7 +476,12 @@ try {
     if ($Tag -match '^[0-9]') { $Tag = "v$Tag" }
   }
 
-  if ($Tag) {
+  # $env:HOP_BASE points the installer at a local directory instead of GitHub, so a build can be
+  # smoke tested before it is published.
+  if ($env:HOP_BASE) {
+    $Base = $env:HOP_BASE
+    $Release = if ($Tag) { $Tag } else { 'local' }
+  } elseif ($Tag) {
     $Base = "https://github.com/$Repo/releases/download/$Tag"
     $Release = $Tag
   } else {
