@@ -45,6 +45,13 @@ See [NOTICE](NOTICE).
 - **Token saver ([RTK](https://github.com/rtk-ai/rtk)).** `/settings` can shrink shell output with the
   RTK filters before the model reads it, and can tell the agent to run commands through rtk. Both are off
   by default and cut tokens on long command output.
+- **Vibe mode.** `/vibe` turns the current session into a director (in the spirit of omp's `/vibe`):
+  it stops editing or running commands itself, hands each workstream to a persistent worker session
+  (`vibe_spawn` with a `fast` or `good` flavor), steers workers with `vibe_send`, waits only when
+  blocked (`vibe_wait`), and verifies every result by reading files. Finished turns are delivered
+  back to the director automatically. `/vibe` again leaves the mode and terminates the workers. It
+  ships as a plugin the installer puts in `~/.config/opencode/plugins/vibe/` — see
+  [`plugin/vibe`](plugin/vibe/README.md).
 
 ### Setup
 
@@ -155,8 +162,8 @@ opencode-hop run "explain what this repository does"   # one-shot, no TUI
 opencode-hop service restart                   # after replacing the binary with a newer build
 ```
 
-Inside the TUI, `/combo` builds a model combo and `/settings` holds the prompt modes and the RTK
-switches.
+Inside the TUI, `/combo` builds a model combo, `/settings` holds the prompt modes and the RTK
+switches, and `/vibe` toggles director mode.
 
 After the first run, the account helper is already installed, so later starts skip the setup screen
 and open the TUI straight away.
@@ -167,6 +174,7 @@ and open the TUI straight away.
 ~/.config/opencode/tjk-pool.txt          the free accounts it rotates over
 ~/.config/opencode/tjk-pool.txt.*-state  park timers for used-up keys (survive a restart)
 ~/.config/opencode/harvest/              leftover output from the account helper
+~/.config/opencode/plugins/vibe/         the vibe director plugin (installed by the installer)
 ~/.opencode-registrar/                   the account helper itself (installed on first use)
 ~/.local/share/opencode/tjk-hop-warp/    what it did when it reconnected, in warp.log
 ```

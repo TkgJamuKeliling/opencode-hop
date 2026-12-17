@@ -25,10 +25,16 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 
 $Repo = 'TkgJamuKeliling/opencode-hop'
 $Prog = 'opencode-hop'
-$BinDir = Join-Path $env:USERPROFILE 'bin'
+# Windows sets USERPROFILE; PowerShell on Linux/macOS only has HOME. Resolving
+# either keeps -Help (and the friendly "run install.sh" refusal) working when
+# the variable is missing, instead of failing with a null -Path binding; the
+# same value drives the install/vibe/registrar paths on Windows itself. This
+# does NOT let non-Windows run the installer: the platform guard still refuses.
+$HomeDir = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { (Get-Location).Path }
+$BinDir = Join-Path $HomeDir 'bin'
 $Target = Join-Path $BinDir "$Prog.exe"
-$State = Join-Path $env:USERPROFILE '.local\state\opencode\service-hop.json'
-$Marker = Join-Path $env:USERPROFILE '.config\opencode\opencode.json'
+$State = Join-Path $HomeDir '.local\state\opencode\service-hop.json'
+$Marker = Join-Path $HomeDir '.config\opencode\opencode.json'
 
 $Temp = $null
 $Asset = ''
@@ -51,13 +57,19 @@ $ReadOnly = $false
 
 # The account registrar ships with this same release, so an update has to carry it too: a machine
 # left on an older registrar keeps signing up through whatever mail service that version used.
-$Registrar = Join-Path $env:USERPROFILE '.opencode-registrar'
+$Registrar = Join-Path $HomeDir '.opencode-registrar'
 $RegistrarAsset = 'registrar.cmd'
 $RegistrarRun = Join-Path $Registrar 'run.cmd'
 $RegistrarScript = Join-Path $Registrar 'run_headless.js'
 $RegistrarMarker = '__TH_PAYLOAD_B64__'
-$LegacyRegistrar = Join-Path $env:USERPROFILE '.tokenharbor-registrar'
+$LegacyRegistrar = Join-Path $HomeDir '.tokenharbor-registrar'
 $RegistrarStatus = ''
+
+# The vibe director plugin ships with this same release (and in this repo under plugin\vibe), so an
+# update has to carry it too; like the registrar, a machine that already has one keeps working.
+$VibePlugin = Join-Path $HomeDir '.config\opencode\plugins\vibe'
+$VibeAsset = 'vibe.tar.gz'
+$VibeStatus = ''
 
 function Write-Row {
   param([string]$Label, [string]$Value)
@@ -430,6 +442,14 @@ function Install-Registrar {
   }
 }
 
+function Install-Vibe {
+  param([string]$Dir)
+  New-Item -ItemType Directory -Force -Path $VibePlugin | Out-Null
+  Copy-Item -LiteralPath (Join-Path $Dir 'index.js') -Destination $VibePlugin -Force
+  Copy-Item -LiteralPath (Join-Path $Dir 'runtime.js') -Destination $VibePlugin -Force
+  $script:VibeStatus = 'updated'
+}
+
 function Show-Summary {
   Write-Host ''
   Write-Host 'opencode-hop installer'
@@ -446,6 +466,7 @@ function Show-Summary {
   Write-Row 'PATH' $PathStatus
   Write-Row 'Service' $ServiceStatus
   if ($RegistrarStatus) { Write-Row 'Registrar' $RegistrarStatus }
+  if ($VibeStatus) { Write-Row 'Vibe' $VibeStatus }
   if ($VersionLine) { Write-Row 'Version' $VersionLine }
   Write-Host ''
 }
@@ -517,6 +538,9 @@ try {
       $DownloadStatus = "would download $Base/$Asset"
     }
     $script:RegistrarStatus = "would download $Base/$RegistrarAsset"
+    $script:VibeStatus =
+      if (Test-Path (Join-Path $PSScriptRoot 'plugin\vibe\index.js')) { 'would install from local plugin\vibe' }
+      else { "would download $Base/$VibeAsset" }
     Show-Summary
     Write-Host 'No changes made.'
     if ($Check -and -not $DownloadOk) { exit 1 }
@@ -570,6 +594,51 @@ try {
   } catch {
     $script:RegistrarStatus = 'not downloaded (kept the one already installed)'
     Write-Host 'warning: could not download the account registrar; keeping the installed one.'
+  }
+  # The vibe plugin ships in the same release; fetching it is best effort for the same reason.
+  # Running from a repo checkout installs the copy beside this script instead of downloading.
+  try {
+    $vibeLocal = Join-Path $PSScriptRoot 'plugin\vibe'
+    if (Test-Path (Join-Path $vibeLocal 'index.js')) {
+      Install-Vibe -Dir $vibeLocal
+    } else {
+      $vibeFile = Join-Path $Temp $VibeAsset
+      Invoke-Download -Url "$Base/$VibeAsset" -OutFile $vibeFile
+      # The plugin is executable code loaded by the host: never accept it
+      # unverified just because it ships beside the binary.
+      $vibeExpected = $null
+      foreach ($line in Get-Content -Path $sums) {
+        $trimmed = $line.Trim()
+        if ($trimmed -match "\s+$([regex]::Escape($VibeAsset))\s*$") {
+          $vibeExpected = ($trimmed -split '\s+')[0].ToLowerInvariant()
+          break
+        }
+      }
+      if (-not $vibeExpected) { throw "SHA256SUMS has no entry for $VibeAsset" }
+      $vibeActual = Get-Sha256 -Path $vibeFile
+      if ($vibeActual -ne $vibeExpected) {
+        throw "checksum mismatch for $VibeAsset.`n  expected: $vibeExpected`n  actual:   $vibeActual"
+      }
+      $vibeSrc = Join-Path $Temp 'vibe-src'
+      New-Item -ItemType Directory -Force -Path $vibeSrc | Out-Null
+      $vibeMembers = & tar -tzf $vibeFile
+      if ($vibeMembers | Where-Object { $_ -match '(^/|\.\.)' }) { throw 'unsafe vibe archive members' }
+      & tar -xzf $vibeFile -C $vibeSrc
+      if (Test-Path (Join-Path $vibeSrc 'vibe\index.js')) {
+        Install-Vibe -Dir (Join-Path $vibeSrc 'vibe')
+      } elseif (Test-Path (Join-Path $vibeSrc 'index.js')) {
+        Install-Vibe -Dir $vibeSrc
+      } else {
+        $script:VibeStatus = 'not installed (unexpected vibe archive layout)'
+        Write-Host 'warning: the vibe plugin archive has an unexpected layout; keeping the installed one.'
+      }
+    }
+  } catch {
+    # A checksum failure is fatal: the plugin is executable code the host
+    # loads, so wrong bytes must never be silently skipped.
+    if ($_.Exception.Message -match 'checksum mismatch|SHA256SUMS has no entry') { throw }
+    $script:VibeStatus = 'not downloaded (kept the one already installed)'
+    Write-Host 'warning: could not download the vibe plugin; keeping the installed one.'
   }
   Start-ServiceIfWasRunning
   Add-UserPath

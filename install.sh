@@ -55,6 +55,12 @@ REGISTRAR_MARKER="__TH_PAYLOAD_B64__"
 LEGACY_REGISTRAR="$HOME/.tokenharbor-registrar"
 REGISTRAR_STATUS=""
 
+# The vibe director plugin ships with this same release (and in this repo under plugin/vibe), so an
+# update has to carry it too; like the registrar, a machine that already has one keeps working.
+VIBE_PLUGIN="$HOME/.config/opencode/plugins/vibe"
+VIBE_ASSET="vibe.tar.gz"
+VIBE_STATUS=""
+
 if [ -t 1 ]; then
   B=$(printf '\033[1m')
   DIM=$(printf '\033[2m')
@@ -267,18 +273,60 @@ sha256() {
   printf '%s\n' "$out" | awk '{print $1}'
 }
 
-verify_checksum() {
+# The vibe stage separates "could not fetch" (best effort: keep the installed
+# copy) from "fetched but the bytes are wrong" (fatal: the asset is executable
+# code the host will load, so a mismatch must never be ignored).
+VIBE_FAILURE=""
+VIBE_ERROR=""
+
+vibe_downloaded() {
+  download "$BASE/$VIBE_ASSET" "$1/$VIBE_ASSET" 2>/dev/null
+}
+
+vibe_integrity_ok() {
   local file sums expected actual
   file=$1
   sums=$2
-  expected=$(awk -v a="$ASSET" '$2 == a { print tolower($1); exit }' "$sums")
+  expected=$(awk -v a="$VIBE_ASSET" '$2 == a { print tolower($1); exit }' "$sums")
   if [ -z "$expected" ]; then
-    die "SHA256SUMS has no entry for $ASSET"
+    VIBE_FAILURE=checksum
+    VIBE_ERROR="SHA256SUMS has no entry for $VIBE_ASSET"
+    return 1
   fi
   actual=$(sha256 "$file")
   actual=$(printf '%s' "$actual" | tr 'A-F' 'a-f')
   if [ "$actual" != "$expected" ]; then
-    die "checksum mismatch for $ASSET.
+    VIBE_FAILURE=checksum
+    VIBE_ERROR="checksum mismatch for $VIBE_ASSET.
+  expected: $expected
+  actual:   $actual
+The download is incomplete or the release is broken. Try again."
+    return 1
+  fi
+  return 0
+}
+
+vibe_unpacked() {
+  local dir
+  dir=$1
+  mkdir -p "$dir/vibe-src" || return 1
+  tar -tzf "$dir/$VIBE_ASSET" 2>/dev/null | grep -qE '^/|\.\.' && return 1
+  tar -xzf "$dir/$VIBE_ASSET" -C "$dir/vibe-src" 2>/dev/null
+}
+
+verify_checksum() {
+  local file sums expected actual asset
+  file=$1
+  sums=$2
+  asset=${3:-$ASSET}
+  expected=$(awk -v a="$asset" '$2 == a { print tolower($1); exit }' "$sums")
+  if [ -z "$expected" ]; then
+    die "SHA256SUMS has no entry for $asset"
+  fi
+  actual=$(sha256 "$file")
+  actual=$(printf '%s' "$actual" | tr 'A-F' 'a-f')
+  if [ "$actual" != "$expected" ]; then
+    die "checksum mismatch for $asset.
   expected: $expected
   actual:   $actual
 The download is incomplete or the release is broken. Try again."
@@ -766,6 +814,43 @@ check_download() {
   fi
 }
 
+vibe_local_source() {
+  # Script-relative only. A CWD-relative "./plugin/vibe" let `curl | sh` run
+  # from an untrusted checkout install that checkout's plugin into the
+  # user's config (verified: --dry-run printed "would install from local
+  # plugin/vibe" for a directory unrelated to this installer).
+  local dir
+  case "$0" in
+    */*) dir=$(dirname -- "$0") ;;
+    # `curl | sh` leaves $0 as the shell name: no checkout to trust.
+    sh|bash|dash|ash|zsh|-sh|-bash|"") return 0 ;;
+    # `sh install.sh` resolves the file against the CWD, which is then the
+    # script's own directory; running that script already trusted that dir.
+    *) dir="." ;;
+  esac
+  if [ -f "$dir/plugin/vibe/index.js" ] && [ -f "$dir/plugin/vibe/runtime.js" ]; then
+    printf '%s' "$dir/plugin/vibe"
+  fi
+  return 0
+}
+
+install_vibe() {
+  local src
+  src=$1
+  if ! mkdir -p "$VIBE_PLUGIN"; then
+    VIBE_STATUS="could not create $(display "$VIBE_PLUGIN")"
+    warn "$VIBE_STATUS"
+    return 0
+  fi
+  if ! cp "$src/index.js" "$src/runtime.js" "$VIBE_PLUGIN/"; then
+    VIBE_STATUS="could not write $(display "$VIBE_PLUGIN")"
+    warn "$VIBE_STATUS"
+    return 0
+  fi
+  VIBE_STATUS="updated"
+  return 0
+}
+
 print_summary() {
   printf '\n'
   printf '%sopencode-hop installer%s\n' "$B" "$RESET"
@@ -782,6 +867,7 @@ print_summary() {
   row "PATH" "$PATH_STATUS"
   row "Service" "$SERVICE_STATUS"
   if [ -n "$REGISTRAR_STATUS" ]; then row "Registrar" "$REGISTRAR_STATUS"; fi
+  if [ -n "$VIBE_STATUS" ]; then row "Vibe" "$VIBE_STATUS"; fi
   if [ -n "$VERSION_LINE" ]; then row "Version" "$VERSION_LINE"; fi
   printf '\n'
 }
@@ -829,6 +915,11 @@ main() {
       DOWNLOAD_STATUS="would download $BASE/$ASSET"
     fi
     REGISTRAR_STATUS="would download $BASE/$REGISTRAR_ASSET"
+    if [ -n "$(vibe_local_source)" ]; then
+      VIBE_STATUS="would install from local plugin/vibe"
+    else
+      VIBE_STATUS="would download $BASE/$VIBE_ASSET"
+    fi
     print_summary
     printf 'No changes made.\n'
     if [ "$MODE" = check ] && [ "$DOWNLOAD_OK" != 1 ]; then
@@ -864,6 +955,29 @@ Manual download: https://github.com/$REPO/releases/latest"
   else
     REGISTRAR_STATUS="not downloaded (kept the one already installed)"
     warn "could not download the account registrar; keeping the installed one"
+  fi
+  # The vibe plugin ships in the same release; fetching it is best effort for the same reason.
+  # Running from a repo checkout installs the copy beside this script instead of downloading.
+  vibe_src=$(vibe_local_source)
+  if [ -n "$vibe_src" ]; then
+    install_vibe "$vibe_src"
+  elif vibe_downloaded "$TMP" && vibe_integrity_ok "$TMP/$VIBE_ASSET" "$TMP/SHA256SUMS" && vibe_unpacked "$TMP"; then
+    if [ -f "$TMP/vibe-src/vibe/index.js" ] && [ -f "$TMP/vibe-src/vibe/runtime.js" ]; then
+      install_vibe "$TMP/vibe-src/vibe"
+    elif [ -f "$TMP/vibe-src/index.js" ] && [ -f "$TMP/vibe-src/runtime.js" ]; then
+      install_vibe "$TMP/vibe-src"
+    else
+      VIBE_STATUS="not installed (unexpected vibe archive layout)"
+      warn "the vibe plugin archive has an unexpected layout; keeping the installed one"
+    fi
+  else
+    case "$VIBE_FAILURE" in
+      checksum)
+        die "$VIBE_ERROR" ;;
+      *)
+        VIBE_STATUS="not downloaded (kept the one already installed)"
+        warn "could not download the vibe plugin; keeping the installed one" ;;
+    esac
   fi
   start_service
   add_path

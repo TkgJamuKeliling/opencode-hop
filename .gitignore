@@ -14,3 +14,9 @@
 !.github/ISSUE_TEMPLATE/*.yml
 !media/
 !media/*
+!plugin/
+!plugin/vibe/
+!plugin/vibe/*
+!plugin/vibe/test-support/
+!plugin/vibe/test-support/*
+!vibe.tar.gz
